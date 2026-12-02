@@ -3,7 +3,14 @@ import * as api from './api.js';
 import { initMap, navigateToPlot, setMapLayer, switchBasemap, toggleSplitView,
          updateEsriYear, updateSentinel2Year, updatePlanetParams,
          highlightSubPoint, refreshSubPoint, gridCoverSizeM, pixelCoverSizeM,
-         registerSubPointClickHandler } from './map.js';
+         registerSubPointClickHandler, redrawPlotOverlays,
+         openFinalMap, closeFinalMap, isFinalMapOpen,
+         setFinalBasemap, finalImageSource } from './map.js';
+import { isReviewProject, isResolvedResult, matchesReviewFilter, reviewBadgeHtml,
+         renderReviewChrome, renderCompareCard,
+         openCreateReviewModal, closeCreateReviewModal, compareReviewSources,
+         submitCreateReview, onReviewSourceChange,
+         openReviewSettings, closeReviewSettings, saveReviewSettings as _saveReviewSettings } from './review.js';
 import { renderClassButtons, openClassEditor, closeClassEditor, saveClassSchema,
          saveSchemaAsPreset, addEditorClass, applyEditorPreset, exportClassSchema,
          importClassSchema, renderSchemaPreview } from './classes.js';
@@ -13,6 +20,7 @@ import { renderAnnotationInputs, readAnnotationInputs, clearAnnotationInputs,
          openAnnotationFieldsEditor, closeAnnotationFieldsEditor,
          addAnnotationField, saveAnnotationFields } from './annotation-fields.js';
 import { exportCSV, exportGeoJSON, exportProjectFile } from './export.js';
+import { initPanelResizers, toggleSidebar } from './resizers.js';
 import { initNdviPanel, openNdviPanel, closeNdviPanel, toggleNdviPanel,
          renderForCurrentPlot as renderNdviForCurrentPlot,
          fetchNdvi, refreshNdvi, saveNdviGuide, resetNdviGuide,
@@ -45,6 +53,7 @@ function setKeyBadge(id, isSet) {
 
 // ── Boot ──────────────────────────────────────────────────────────────────
 async function init() {
+  initPanelResizers();
   initMap();
   registerSubPointClickHandler(selectSubPoint);
   setupDropZone();
@@ -114,7 +123,7 @@ async function refreshProjectList() {
     div.onclick = () => loadProject(p.id);
     div.innerHTML = `
       <div class="plot-info">
-        <div class="plot-id" style="font-size:14px;font-family:'DM Sans',sans-serif;">${p.name}</div>
+        <div class="plot-id" style="font-size:14px;font-family:'DM Sans',sans-serif;">${p.name}${p.type === 'review' ? ' <span class="rv-project-badge">REVIEW</span>' : ''}</div>
         <div class="plot-label">${p.completedCount} / ${p.plotCount} plots · ${pct}%</div>
       </div>
       <div style="width:48px;height:4px;background:#2a2d3a;border-radius:2px;overflow:hidden;">
@@ -152,7 +161,7 @@ async function loadProject(id) {
       resultCode:  r.code  ?? null, resultLabel: r.label ?? null,
       confidence:  r.confidence ?? null,
       annotations,
-      completed:   !!(r.code != null),
+      completed:   isResolvedResult(p.id, r, proj.type === 'review' ? proj.review : null),
     };
   });
 
@@ -172,10 +181,25 @@ async function loadProject(id) {
     gridInnerSizeM:       proj.gridInnerSizeM       ?? 0,
     aggregationRule:      proj.aggregationRule      || 'majority',
     aggregationThreshold: proj.aggregationThreshold || 0.5,
+    review:               proj.type === 'review' ? proj.review : null,
   });
 
   // Restore sub-point (pixel mode) / cell (grid mode) results from saved data
   setState({ subPointResults: _rebuildUnitResults() });
+
+  // Reviews: A on the left map, B on the right — always split. Pending/Done
+  // tabs don't exist there, and review-only tabs never carry into a normal
+  // project. The Final window belongs to one review plot at a time.
+  const isReview = proj.type === 'review';
+  closeFinalMap();
+  if (isReview) {
+    setState({ currentFilter: 'disagree' });
+    if (!state.isSplitMode) toggleSplitView();
+  } else if (['disagree', 'partial'].includes(state.currentFilter)) {
+    setState({ currentFilter: 'all' });
+  }
+  _syncFilterTabs();
+  renderReviewChrome();
 
   localStorage.setItem('lastProjectId', id);
   $('activeProjectName').textContent = proj.name;
@@ -190,7 +214,12 @@ async function loadProject(id) {
   document.querySelectorAll('.conf-btn').forEach(b => b.classList.remove('selected'));
   hide('welcomeOverlay');
 
-  if (plots.length) {
+  if (plots.length && isReview) {
+    // Start on the first unresolved plot of the opening (Disagree) tab.
+    const inTab = _sortedPlots().filter(_inCurrentFilter);
+    const first = inTab.find(p => !p.completed) || inTab[0];
+    goToPlot(first ? first.idx : 0);
+  } else if (plots.length) {
     const first = plots.findIndex(p => !p.completed);
     goToPlot(first >= 0 ? first : 0);
   } else {
@@ -362,6 +391,7 @@ export async function onImportProjectFile(event) {
 // ── Project settings modal ────────────────────────────────────────────────
 export function openProjectSettings() {
   if (!state.project) return;
+  if (isReviewProject()) { openReviewSettings(); return; }
   $('settingsAssessMode').value    = state.assessmentMode;
   _toggleSettingsUAFields(state.assessmentMode);
   $('settingsPlotSizeM').value     = state.plotSizeM;
@@ -507,20 +537,30 @@ export async function saveProjectSettings() {
 }
 
 // ── Plot list ─────────────────────────────────────────────────────────────
+// All plots (with their index into state.plots) in plot-list order: by ID.
+function _sortedPlots() {
+  return state.plots
+    .map((p,i) => ({...p, idx:i}))
+    .sort((a,b) => String(a.id).localeCompare(String(b.id), undefined, { numeric:true }));
+}
+
+// Whether a plot belongs to the active tab (All / Pending / Done / Disagree / Partial).
+function _inCurrentFilter(p) {
+  if (state.currentFilter === 'pending') return !p.completed;
+  if (state.currentFilter === 'done')    return  p.completed;
+  if (state.currentFilter === 'disagree' || state.currentFilter === 'partial')
+    return matchesReviewFilter(p.id, state.currentFilter);
+  return true;
+}
+
 function renderPlotList({ keepScroll = false } = {}) {
   const schema = state.project?.classSchema || [];
   const list   = $('plotList');
   list.innerHTML = '';
 
   let activeEl = null;
-  state.plots
-    .map((p,i) => ({...p, idx:i}))
-    .filter(p => {
-      if (state.currentFilter === 'pending') return !p.completed;
-      if (state.currentFilter === 'done')    return  p.completed;
-      return true;
-    })
-    .sort((a,b) => String(a.id).localeCompare(String(b.id), undefined, { numeric:true }))
+  _sortedPlots()
+    .filter(_inCurrentFilter)
     .forEach(p => {
       const showUserLabel = state.currentFilter === 'done' && p.completed;
       const tagCls = showUserLabel
@@ -537,7 +577,9 @@ function renderPlotList({ keepScroll = false } = {}) {
           <div class="plot-id">Plot #${p.id}</div>
           <div class="plot-label">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</div>
         </div>
-        ${tagCls
+        ${isReviewProject()
+          ? reviewBadgeHtml(p.id)
+          : tagCls
           ? `<span class="plot-molca-badge" style="background:${tagCls.color}">${tagCls.label}</span>`
           : (fallbackLabel ? `<span class="plot-molca-badge" style="background:#555;color:#fff">${fallbackLabel}</span>` : '')}`;
       list.appendChild(div);
@@ -563,10 +605,15 @@ export function filterPlots(type) {
   // Remember where the user was in the tab they're leaving.
   if (list) state.filterScroll[state.currentFilter] = list.scrollTop;
   setState({ currentFilter: type });
-  ['all','pending','done'].forEach(t => $(`filter-${t}`)?.classList.toggle('active', t===type));
+  _syncFilterTabs();
   renderPlotList({ keepScroll: true });
   // Restore the entered tab's remembered position (top/first-by-ID the first time).
   if (list) list.scrollTop = state.filterScroll[type] || 0;
+}
+
+function _syncFilterTabs() {
+  ['all','pending','done','disagree','partial'].forEach(t =>
+    $(`filter-${t}`)?.classList.toggle('active', t === state.currentFilter));
 }
 
 export function setRandomNav(on) {
@@ -587,7 +634,6 @@ export function goToPlot(index) {
   setState({ isFirstPlotLoad: false });
 
   _startTimer();
-  _syncKml(p);
   _updateImageSourceDisplay();
 
   const schema    = state.project?.classSchema || [];
@@ -604,7 +650,10 @@ export function goToPlot(index) {
     `Reference: <span style="color:${refColor}">${refText}</span>` +
     (userText ? `<br><span style="opacity:.85;">Your label: <span style="color:${userColor}">${userText}</span></span>` : '');
 
-  setState({ selectedClass: p.resultCode??null, selectedConfidence: p.confidence??null });
+  // Only a real level is pre-selected — a review's consensus row stores both
+  // labelers' confidences as text, which must not be resubmitted as the reviewer's.
+  const conf = ['High', 'Medium', 'Low'].includes(p.confidence) ? p.confidence : null;
+  setState({ selectedClass: p.resultCode??null, selectedConfidence: conf });
   renderAnnotationInputs(p);
   renderClassButtons();
   updateConfidenceUI();
@@ -613,6 +662,7 @@ export function goToPlot(index) {
   $('plotCounter').textContent = `${index+1} / ${plots.length}`;
   renderPlotList();
   _updateClassifyPanelHeader();
+  renderCompareCard(p);
 
   if (state.ndviPanelOpen) renderNdviForCurrentPlot();
 
@@ -628,29 +678,34 @@ export function goToPlot(index) {
     }
     _updateSubPointProgress(p.id);
   }
+  // Last, so Google Earth Pro gets the selected class and auto-selected unit.
+  _syncKml(p);
 }
 
+// Next / Prev stay inside the active tab (e.g. Disagree only), in plot-list
+// order. Next prefers an unlabeled plot; once every plot of the tab is
+// labeled it keeps cycling through the tab so labels can be re-checked.
 export function nextPlot() {
-  const { plots, currentIndex, randomNav } = state;
-  if (randomNav) {
-    // Prefer a random unlabeled plot; once everything is labeled, keep jumping
-    // randomly among ALL plots so the user can re-check labels in random order.
-    const pending = [], others = [];
-    for (let i = 0; i < plots.length; i++) {
-      if (i === currentIndex) continue;
-      (plots[i].completed ? others : pending).push(i);
-    }
-    const pool = pending.length ? pending : others;
-    if (pool.length) { goToPlot(pool[Math.floor(Math.random()*pool.length)]); return; }
-    // pool empty (0 or 1 plot total) → fall through to sequential handling
+  const sorted = _sortedPlots();
+  const pos  = sorted.findIndex(p => p.idx === state.currentIndex);
+  // The tab's other plots, starting after the current one and wrapping around.
+  const ring = [...sorted.slice(pos + 1), ...sorted.slice(0, Math.max(pos, 0))].filter(_inCurrentFilter);
+  if (!ring.length) return;
+  const pending = ring.filter(p => !p.completed);
+  if (state.randomNav) {
+    const pool = pending.length ? pending : ring;
+    goToPlot(pool[Math.floor(Math.random()*pool.length)].idx);
+    return;
   }
-  for (let i = currentIndex+1; i < plots.length; i++) if (!plots[i].completed) { goToPlot(i); return; }
-  for (let i = 0; i < currentIndex; i++)               if (!plots[i].completed) { goToPlot(i); return; }
-  if (currentIndex+1 < plots.length) goToPlot(currentIndex+1);
+  goToPlot((pending[0] || ring[0]).idx);
 }
 
 export function prevPlot() {
-  if (state.currentIndex > 0) goToPlot(state.currentIndex - 1);
+  const sorted = _sortedPlots();
+  const pos = sorted.findIndex(p => p.idx === state.currentIndex);
+  for (let i = pos - 1; i >= 0; i--) {
+    if (_inCurrentFilter(sorted[i])) { goToPlot(sorted[i].idx); return; }
+  }
 }
 
 export function openGoogleEarth() {
@@ -692,6 +747,8 @@ function _readActiveImageSource() {
   if (state.gepActive) {
     return { source: 'Google Earth Pro', date: state.gepYear || '' };
   }
+  // Review: the Final labels are drawn on the Final map window's imagery.
+  if (isReviewProject() && isFinalMapOpen()) return finalImageSource();
   switch (state.leftBasemap) {
     case 'esri': {
       const year = document.getElementById('esri-year')?.value || '';
@@ -805,7 +862,17 @@ function _buildPixelModeForKml(plotId) {
 
 function _syncKml(p) {
   if (!p) return;
-  api.updateKML(p.lat, p.lon, p.id, p.refLabel || '', state.geRange, _buildPixelModeForKml(p.id));
+  api.updateKML(p.lat, p.lon, p.id, _kmlLabel(p), state.geRange, _buildPixelModeForKml(p.id));
+}
+
+// Point-mode placemark name: the reference label, or — in a review — the
+// Final class (picked but not yet submitted, else saved), like the Final map.
+function _kmlLabel(p) {
+  if (!isReviewProject()) return p.refLabel || '';
+  const schema = state.project?.classSchema || [];
+  const picked = schema.find(c => String(c.code) === String(state.selectedClass));
+  const label  = picked?.label || state.project.results?.[p.id]?.label;
+  return `Final: ${label || 'not labeled'}`;
 }
 
 export function onGeRangeInput(value) {
@@ -909,6 +976,13 @@ function _updateClassifyPanelHeader() {
     const done  = p ? _unitDone(p.id) : 0;
     const noun  = _unitNoun();
     const nounCap = noun.charAt(0).toUpperCase() + noun.slice(1);
+    if (isReviewProject()) {
+      // The A / B / Final matrix in the compare card replaces the dots.
+      subPtInfo.style.display = 'none';
+      header.textContent = `${nounCap} ${(state.selectedSubPointIdx ?? 0) + 1} of ${total} · Final ${done}/${total}`;
+      renderCompareCard(p);
+      return;
+    }
     subPtInfo.style.display = 'block';
     subPtInfo.innerHTML = `
       <div class="sp-progress-label">${nounCap}s: <strong>${done}/${total}</strong></div>
@@ -955,9 +1029,10 @@ function _showSubPointSummary(plotId) {
   const cls    = schema.find(c => String(c.code) === String(result.code));
   const ref    = $('molcaRef');
   if (ref) {
-    const existing = ref.innerHTML;
-    const summaryHtml = `<br><span style="opacity:.85;">Aggregated: <span style="color:${cls?.color||'#22c55e'}">${result.label}</span> (${result.pct}%)</span>`;
-    if (!existing.includes('Aggregated:')) ref.innerHTML += summaryHtml;
+    // Replace (not skip) an existing line so it tracks re-classified units.
+    ref.querySelector('.agg-line')?.remove();
+    ref.insertAdjacentHTML('beforeend',
+      `<span class="agg-line"><br><span style="opacity:.85;">Aggregated: <span style="color:${cls?.color||'#22c55e'}">${result.label}</span> (${result.pct}%)</span></span>`);
   }
   updateSubmitBtn();
 }
@@ -1002,10 +1077,24 @@ export function selectClass(code) {
   setState({ selectedClass: code });
   renderClassButtons();
   updateSubmitBtn();
+  if (isReviewProject()) {
+    // Point-mode review: show the pending Final class in the Final window
+    // and in Google Earth Pro.
+    _ensureFinalMapOpen();
+    redrawPlotOverlays(state.plots[state.currentIndex]);
+    renderCompareCard(state.plots[state.currentIndex]);
+    _syncKml(state.plots[state.currentIndex]);
+  }
+}
+
+// Review: labeling edits the Final layer — show it in its map window.
+function _ensureFinalMapOpen() {
+  if (isReviewProject() && !isFinalMapOpen()) { openFinalMap(); _updateImageSourceDisplay(); }
 }
 
 // ── Classification — Pixel / Grid Mode (sub-points / cells) ───────────────
 // Called when user clicks a sub-point circle or cell rectangle on the map
+// (in a review: on the A, B or Final map, or a square in the compare matrix).
 export function selectSubPoint(idx) {
   const prev = state.selectedSubPointIdx;
   setState({ selectedSubPointIdx: idx });
@@ -1019,6 +1108,7 @@ export function selectSubPoint(idx) {
 function _classifySubPoint(classCode) {
   const p   = state.plots[state.currentIndex];
   if (!p) return;
+  _ensureFinalMapOpen();
   const idx = state.selectedSubPointIdx ?? 0;
 
   const schema = state.project?.classSchema || [];
@@ -1090,7 +1180,6 @@ async function _submitPointPlot() {
   const schema  = state.project.classSchema || [];
   const cls     = schema.find(c => c.code === state.selectedClass);
   const plotIdx = state.currentIndex;
-  const plotId  = state.plots[plotIdx].id;
   const annotations = readAnnotationInputs();
   const { source: imageSource, date: imageDate } = _readActiveImageSource();
   const timeSpentSeconds = _stopTimer();
@@ -1103,15 +1192,26 @@ async function _submitPointPlot() {
     imageDate,
     timeSpentSeconds,
     assessmentMode: 'point',
+    ..._reviewStamp('reviewer'),
   };
+  _commitResult(plotIdx, result);
+}
 
+// Review projects record how each final label was reached and by whom.
+function _reviewStamp(resolvedBy) {
+  return isReviewProject() ? { resolvedBy, reviewer: state.review?.reviewer || '' } : {};
+}
+
+// Store a submitted result locally + on the server, then move on.
+function _commitResult(plotIdx, result) {
+  const plotId = state.plots[plotIdx].id;
   const plots = [...state.plots];
   plots[plotIdx] = { ...plots[plotIdx], resultCode:result.code, resultLabel:result.label,
-                     confidence:result.confidence, annotations, completed:true };
+                     confidence:result.confidence, annotations:result.annotations, completed:true };
   const results = { ...(state.project.results || {}),
                     [plotId]: { ...result, savedAt: new Date().toISOString() } };
   setState({ plots, project: { ...state.project, results },
-             selectedClass:null, selectedConfidence:null });
+             selectedClass:null, selectedConfidence:null, selectedSubPointIdx:null });
 
   clearAnnotationInputs();
   updateProgress();
@@ -1157,21 +1257,50 @@ async function _submitPixelPlot() {
     ...(state.assessmentMode === 'grid'
       ? { cellGrid: state.cellGrid, cellCoverageM: gridCoverSizeM(), cells: units }
       : { subPointGrid: state.subPointGrid, subPointCoverageM: pixelCoverSizeM(), subPoints: units }),
+    ..._reviewStamp('reviewer'),
   };
+  _commitResult(plotIdx, result);
+}
 
-  const plots = [...state.plots];
-  plots[plotIdx] = { ...plots[plotIdx], resultCode:result.code, resultLabel:result.label,
-                     confidence:result.confidence, annotations, completed:true };
-  const results = { ...(state.project.results || {}),
-                    [plotId]: { ...result, savedAt: new Date().toISOString() } };
-  setState({ plots, project: { ...state.project, results },
-             selectedClass:null, selectedConfidence:null, selectedSubPointIdx:null });
+// Review: label the selected Final unit with the class labeler A or B gave
+// that unit, then advance like a class hotkey (point mode: pick their class).
+// Confidence stays the reviewer's own.
+export function useReviewSource(side) {
+  const p    = state.plots[state.currentIndex];
+  const item = p && state.review?.items?.[p.id];
+  if (!item) return;
+  if (!_isMultiUnit()) {
+    // Point mode: their class — or, compared by a column, the class their value names.
+    const code = state.review?.compareBy ? item[`class${side}`] : item[side]?.code;
+    if (code != null) selectClass(code);
+    return;
+  }
+  const src = item[side];
+  if (!src) return;
+  if (!_unitsMatchCurrentGeometry(src)) {
+    alert(`${side}'s ${_unitNoun()}s were drawn with a different grid than this review uses — they cannot be copied. Label them directly instead.`);
+    return;
+  }
+  const idx  = state.selectedSubPointIdx ?? 0;
+  const unit = (state.assessmentMode === 'grid' ? src.cells : src.subPoints).find(u => u.idx === idx);
+  if (unit) selectClass(unit.code);   // labels this unit and moves to the next
+}
 
-  clearAnnotationInputs();
-  updateProgress();
-  renderPlotList();
-  api.saveResult(state.project.id, plotId, result).catch(console.error);
-  nextPlot();
+async function createReview() {
+  const id = await submitCreateReview();
+  if (id) await loadProject(id);
+}
+
+// Review settings changed names (possibly rewriting merged values and
+// columns on the server): reload, staying on the same tab and plot.
+async function saveReviewSettings() {
+  if (!(await _saveReviewSettings())) return;
+  const plotId = state.plots[state.currentIndex]?.id;
+  const tab    = state.currentFilter;
+  await loadProject(state.project.id);
+  filterPlots(tab);
+  const idx = state.plots.findIndex(p => p.id === plotId);
+  if (idx >= 0) goToPlot(idx);
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────
@@ -1304,7 +1433,13 @@ window.app = {
   onCreateAssessModeChange,
   setProjectSort, showProjectListView, deleteCurrentProject,
   importProjectFile, onImportProjectFile, exportProjectFile, loadDemoData,
-  goToPlot, nextPlot, prevPlot, filterPlots, toggleRandomNav, setRandomNav,
+  openCreateReviewModal, closeCreateReviewModal, compareReviewSources, createReview,
+  onReviewSourceChange, useReviewSource, closeReviewSettings, saveReviewSettings,
+  // Final map window: the image-source line tracks the window's imagery.
+  openFinalMap:    () => { openFinalMap();    _updateImageSourceDisplay(); },
+  closeFinalMap:   () => { closeFinalMap();   _updateImageSourceDisplay(); },
+  setFinalBasemap: () => { setFinalBasemap(); _updateImageSourceDisplay(); },
+  goToPlot, nextPlot, prevPlot, filterPlots, toggleRandomNav, setRandomNav, toggleSidebar,
   toggleSplitView,
   switchBasemap:       (name)       => { switchBasemap(name);       _updateImageSourceDisplay(); },
   setMapLayer:         (side, name) => { setMapLayer(side, name);   _updateImageSourceDisplay(); },

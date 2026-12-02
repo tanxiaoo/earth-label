@@ -32,7 +32,7 @@
     <h3>Create Project</h3>
 
     <label class="field-label">Project Name</label>
-    <input type="text" id="newProjectName" placeholder="e.g. Maine CDL 2023" class="field-input">
+    <input type="text" autocomplete="off" id="newProjectName" placeholder="e.g. Maine CDL 2023" class="field-input">
 
     <label class="field-label" style="margin-top:12px;">Plot File
       <span class="hint">CSV · GeoJSON · KML · KMZ · Shapefile (.zip)</span>
@@ -187,6 +187,109 @@
   </div>
 </div>
 
+<!-- CREATE REVIEW (double labeling) -->
+<div id="createReviewModal" class="modal-overlay hidden">
+  <div class="modal-content" style="max-width:520px;width:90vw;">
+    <h3>New Review — compare two labelers</h3>
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
+      Each labeler exports their project (↓ in the plot list) from the same point file.
+      Plots where they disagree are left for you to resolve; agreed plots are merged automatically.
+    </p>
+
+    <label class="field-label">Review project name <span class="hint">optional</span></label>
+    <input type="text" autocomplete="off" id="reviewProjectName" class="field-input" placeholder="Review — A vs B">
+
+    <div class="rv-src-grid">
+      <div>
+        <label class="field-label" style="margin-top:12px;">Labeler A — project</label>
+        <select id="reviewSrcA" class="field-input" onchange="app.onReviewSourceChange('A','select')"></select>
+        <input type="file" id="reviewFileA" accept=".json" class="rv-file" onchange="app.onReviewSourceChange('A','file')">
+        <label class="field-label" style="margin-top:8px;">Labeler A — name</label>
+        <input type="text" autocomplete="off" id="reviewNameA" class="field-input" placeholder="defaults to project name">
+      </div>
+      <div>
+        <label class="field-label" style="margin-top:12px;">Labeler B — project</label>
+        <select id="reviewSrcB" class="field-input" onchange="app.onReviewSourceChange('B','select')"></select>
+        <input type="file" id="reviewFileB" accept=".json" class="rv-file" onchange="app.onReviewSourceChange('B','file')">
+        <label class="field-label" style="margin-top:8px;">Labeler B — name</label>
+        <input type="text" autocomplete="off" id="reviewNameB" class="field-input" placeholder="defaults to project name">
+      </div>
+    </div>
+
+    <label class="field-label" style="margin-top:12px;">Compare by
+      <span class="hint">default: the class labeled in EarthLabel</span>
+    </label>
+    <select id="reviewCompareBy" class="field-input" onchange="app.onReviewSourceChange()">
+      <option value="">Final class (EarthLabel label)</option>
+    </select>
+    <div id="reviewCompareByHint" style="font-size:11px;color:var(--text-dim);margin-top:4px;">
+      Pick both projects to list the uploaded-file columns they share.
+    </div>
+
+    <label class="field-label" style="margin-top:12px;">Reviewer name</label>
+    <input type="text" autocomplete="off" id="reviewReviewer" class="field-input" placeholder="defaults to the review project name">
+
+    <div id="reviewPreview" style="margin-top:12px;"></div>
+    <div id="createReviewError" class="error-msg hidden" style="margin-top:8px;"></div>
+
+    <div class="modal-actions" style="margin-top:16px;">
+      <button class="basemap-btn" onclick="app.closeCreateReviewModal()">Cancel</button>
+      <button class="basemap-btn" onclick="app.compareReviewSources()">Compare</button>
+      <button class="submit-btn" style="padding:8px 20px;width:auto;" onclick="app.createReview()">Create review</button>
+    </div>
+  </div>
+</div>
+
+<!-- REVIEW SETTINGS (names only; sources and Compare by are locked) -->
+<div id="reviewSettingsModal" class="modal-overlay hidden">
+  <div class="modal-content" style="max-width:520px;width:90vw;">
+    <h3>Review settings</h3>
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
+      The labelers' projects and <b>Compare by</b> decide every comparison and cannot be changed here —
+      create a new review to change them.
+    </p>
+
+    <label class="field-label">Review project name</label>
+    <input type="text" autocomplete="off" id="rvSetName" class="field-input" placeholder="Review — A vs B">
+
+    <div class="rv-src-grid">
+      <div>
+        <label class="field-label" style="margin-top:12px;">Labeler A — project 🔒</label>
+        <div id="rvSetSrcA" class="rv-locked"></div>
+        <label class="field-label" style="margin-top:8px;">Labeler A — name</label>
+        <input type="text" autocomplete="off" id="rvSetNameA" class="field-input">
+      </div>
+      <div>
+        <label class="field-label" style="margin-top:12px;">Labeler B — project 🔒</label>
+        <div id="rvSetSrcB" class="rv-locked"></div>
+        <label class="field-label" style="margin-top:8px;">Labeler B — name</label>
+        <input type="text" autocomplete="off" id="rvSetNameB" class="field-input">
+      </div>
+    </div>
+    <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">
+      Renaming a labeler replaces the old name everywhere: map labels, merged
+      "A: … | B: …" values and the per-labeler uploaded-file columns.
+    </div>
+
+    <label class="field-label" style="margin-top:12px;">Compare by 🔒</label>
+    <div id="rvSetCompareBy" class="rv-locked"></div>
+
+    <label class="field-label" style="margin-top:12px;">Reviewer name</label>
+    <input type="text" autocomplete="off" id="rvSetReviewer" class="field-input" placeholder="your name">
+    <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">
+      Plots submitted from now on are tagged with this name; plots already
+      resolved keep their reviewer unless they are submitted again.
+    </div>
+
+    <div id="reviewSettingsError" class="error-msg hidden" style="margin-top:8px;"></div>
+
+    <div class="modal-actions" style="margin-top:16px;">
+      <button class="basemap-btn" onclick="app.closeReviewSettings()">Cancel</button>
+      <button class="submit-btn" style="padding:8px 20px;width:auto;" onclick="app.saveReviewSettings()">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- SETTINGS (API keys) -->
 <div id="settingsModal" class="modal-overlay hidden">
   <div class="modal-content" style="max-width:400px;">
@@ -199,7 +302,7 @@
       <span id="planetKeyStatus" class="key-status"></span>
     </label>
     <div style="display:flex;gap:8px;">
-      <input type="password" id="planetApiKey" placeholder="Enter key to update…" class="field-input" style="flex:1;">
+      <input type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" id="planetApiKey" placeholder="Enter key to update…" class="field-input secret-input" style="flex:1;">
       <button class="basemap-btn" onclick="app.clearKey('planet')" title="Clear key">✕</button>
     </div>
 
@@ -211,7 +314,7 @@
       <span id="shIdStatus" class="key-status"></span>
     </label>
     <div style="display:flex;gap:8px;">
-      <input type="password" id="shClientId" placeholder="Enter Client ID…" class="field-input" style="flex:1;">
+      <input type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" id="shClientId" placeholder="Enter Client ID…" class="field-input secret-input" style="flex:1;">
       <button class="basemap-btn" onclick="app.clearKey('sentinel_hub_id')" title="Clear Client ID">✕</button>
     </div>
 
@@ -219,7 +322,7 @@
       <span id="shSecretStatus" class="key-status"></span>
     </label>
     <div style="display:flex;gap:8px;">
-      <input type="password" id="shClientSecret" placeholder="Enter Client Secret…" class="field-input" style="flex:1;">
+      <input type="text" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" id="shClientSecret" placeholder="Enter Client Secret…" class="field-input secret-input" style="flex:1;">
       <button class="basemap-btn" onclick="app.clearKey('sentinel_hub_secret')" title="Clear Client Secret">✕</button>
     </div>
     <p style="font-size:11px;color:var(--text-dim);margin-top:8px;line-height:1.5;">
@@ -230,7 +333,7 @@
       <span id="geeProjectStatus" class="key-status"></span>
     </label>
     <div style="display:flex;gap:8px;">
-      <input type="password" id="geeProjectId" placeholder="e.g. ee-yourname…" class="field-input" style="flex:1;">
+      <input type="text" autocomplete="off" spellcheck="false" id="geeProjectId" placeholder="e.g. ee-yourname…" class="field-input" style="flex:1;">
       <button class="basemap-btn" onclick="app.clearKey('gee_project')" title="Clear GEE Project ID">✕</button>
     </div>
     <p style="font-size:11px;color:var(--text-dim);margin-top:8px;line-height:1.5;">
@@ -470,7 +573,12 @@
       <h1>EarthLabel</h1>
       <div class="subtitle">Land Cover Classification</div>
     </div>
-    <button class="icon-btn" onclick="app.openSettings()" title="Settings">⚙</button>
+    <div style="display:flex;gap:2px;align-items:center;">
+      <button class="icon-btn" onclick="app.openSettings()" title="Settings">⚙</button>
+      <button class="icon-btn sidebar-toggle-btn" onclick="app.toggleSidebar()" title="Hide the left panel" aria-label="Hide the left panel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+      </button>
+    </div>
   </div>
 
   <!-- PROJECT LIST VIEW -->
@@ -483,6 +591,7 @@
       <div style="display:flex;gap:6px;">
         <button class="basemap-btn" style="padding:4px 10px;" onclick="app.importProjectFile()" title="Open project file">📂</button>
         <button class="basemap-btn" style="padding:4px 10px;" onclick="app.openCreateProjectModal()">+ New</button>
+        <button class="basemap-btn" style="padding:4px 10px;" onclick="app.openCreateReviewModal()" title="Compare two labelers' projects and resolve disagreements">⇄ Review</button>
       </div>
     </div>
     <div class="plot-list" id="projectListContainer"></div>
@@ -493,7 +602,7 @@
     <div class="sidebar-toolbar" style="justify-content:space-between;">
       <button class="basemap-btn" style="border:none;padding:0;display:flex;align-items:center;gap:4px;font-size:12px;" onclick="app.showProjectListView()">← Projects</button>
       <div style="display:flex;gap:6px;">
-        <button class="basemap-btn" style="padding:4px 10px;font-size:11px;" onclick="app.openProjectSettings()" title="Assessment / UA settings">⚙ UA</button>
+        <button id="btn-project-settings" class="basemap-btn" style="padding:4px 10px;font-size:11px;" onclick="app.openProjectSettings()" title="Assessment / UA settings">⚙ UA</button>
         <button class="basemap-btn" style="padding:4px 10px;font-size:11px;" onclick="app.exportProjectFile()" title="Export project JSON">↓</button>
         <button class="basemap-btn" style="padding:4px 10px;font-size:11px;color:var(--danger);border-color:var(--danger);" onclick="app.deleteCurrentProject()">🗑</button>
       </div>
@@ -504,6 +613,7 @@
       <div style="margin-top:4px;">
         <span id="uaModeBadge" class="ua-mode-badge" style="display:none;"></span>
       </div>
+      <div id="reviewStatsBadge" class="rv-stats rv-off"></div>
     </div>
 
     <div class="progress-bar">
@@ -515,6 +625,8 @@
       <button class="filter-btn active" id="filter-all"     onclick="app.filterPlots('all')">All</button>
       <button class="filter-btn"        id="filter-pending" onclick="app.filterPlots('pending')">Pending</button>
       <button class="filter-btn"        id="filter-done"    onclick="app.filterPlots('done')">Done</button>
+      <button class="filter-btn rv-off" id="filter-disagree" onclick="app.filterPlots('disagree')" title="Disagreements and plots one labeler skipped">Disagree</button>
+      <button class="filter-btn rv-off" id="filter-partial"  onclick="app.filterPlots('partial')"  title="Same class, but some units differ">Partial</button>
       <button class="filter-btn" id="toggle-random-nav"
               style="margin-left:auto" title="Next-point order after Submit"
               onclick="app.toggleRandomNav()">Sequential</button>
@@ -525,8 +637,13 @@
 </div>
 
 <!-- ════════════════════════════════════════════════════ MAP AREA ══════════ -->
+<div class="panel-resizer" data-panel="sidebar" title="Drag to resize · double-click to reset"></div>
+
 <div class="main-area">
   <div class="map-toolbar">
+    <button class="basemap-btn sidebar-open-btn sidebar-toggle-btn" onclick="app.toggleSidebar()" title="Show the left panel" aria-label="Show the left panel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+    </button>
     <button class="basemap-btn" onclick="app.toggleSplitView()" id="btn-split">◫ Split</button>
     <div class="toolbar-separator"></div>
     <!-- Global basemap buttons (hidden in split mode) -->
@@ -581,6 +698,8 @@
              oninput="app.onGeRangeInput(this.value)">
       <span id="geRangeLabel" class="ge-range-label">1000 m</span>
     </div>
+    <button class="nav-btn final-map-btn" id="btn-final-map" onclick="app.openFinalMap()" disabled
+            title="Open the Final map window — available in review projects">Final map</button>
     <div class="plot-counter" id="plotCounter">–</div>
   </div>
 
@@ -617,6 +736,7 @@
           <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
         </select>
       </div>
+      <div class="review-pane-label rv-off" id="reviewPaneLabel-left"></div>
       <div id="map" class="inner-map"></div>
       <div class="coord-info" id="coordInfo">Click a plot to begin</div>
     </div>
@@ -653,6 +773,7 @@
           <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
         </select>
       </div>
+      <div class="review-pane-label rv-off" id="reviewPaneLabel-right"></div>
       <div id="mapRight" class="inner-map"></div>
       <div class="coord-info" id="coordInfoRight">Right Map</div>
     </div>
@@ -660,6 +781,8 @@
 </div>
 
 <!-- ════════════════════════════════════════════════ RIGHT CLASSIFY PANEL ══ -->
+<div class="panel-resizer" data-panel="classify" title="Drag to resize · double-click to reset"></div>
+
 <div class="classify-panel">
   <div class="classify-header">
     <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -673,6 +796,9 @@
       <div class="sp-dots"></div>
     </div>
   </div>
+
+  <!-- A vs B compare card (review projects only) -->
+  <div id="reviewCompareCard" class="rv-card rv-off"></div>
 
   <div class="class-list" id="classList"></div>
 
@@ -708,6 +834,31 @@
       <button class="export-btn" onclick="app.exportGeoJSON()" style="flex:1;">↓ GeoJSON</button>
     </div>
   </div>
+</div>
+
+<!-- FINAL MAP WINDOW (review projects): the reviewer's Final labels -->
+<div id="finalMapWindow" class="final-map-window hidden" role="dialog" aria-label="Final labels map">
+  <div class="final-map-header" id="finalMapHeader">
+    <span id="finalMapTitle">Final</span>
+    <button class="icon-btn" onclick="app.closeFinalMap()" title="Close">✕</button>
+  </div>
+  <div class="final-map-basemaps">
+    <select id="finalBasemap" class="mini-select" onchange="app.setFinalBasemap()" title="Basemap for the Final map">
+      <option value="google">Google</option>
+      <option value="esri">ESRI</option>
+      <option value="bing">Bing</option>
+      <option value="sentinel2">Sentinel-2</option>
+      <option value="planet">Planet</option>
+    </select>
+    <select id="finalYear"  class="mini-select" onchange="app.setFinalBasemap()" title="Year"></select>
+    <select id="finalMonth" class="mini-select" onchange="app.setFinalBasemap()" title="Month">
+      <option value="01">Jan</option><option value="02">Feb</option><option value="03">Mar</option>
+      <option value="04">Apr</option><option value="05">May</option><option value="06" selected>Jun</option>
+      <option value="07">Jul</option><option value="08">Aug</option><option value="09">Sep</option>
+      <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
+    </select>
+  </div>
+  <div id="finalMap" class="final-map"></div>
 </div>
 
 <!-- hidden file inputs for project import -->
