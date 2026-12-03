@@ -82,6 +82,7 @@ async function init() {
 
   initNdviPanel();
   _syncRefToggle();
+  _syncThemeBtn();
 
   try {
     const projects = await api.listProjects();
@@ -127,7 +128,7 @@ async function refreshProjectList() {
         <div class="plot-id" style="font-size:14px;font-family:'DM Sans',sans-serif;">${p.name}${p.type === 'review' ? ' <span class="rv-project-badge">REVIEW</span>' : ''}</div>
         <div class="plot-label">${p.completedCount} / ${p.plotCount} plots · ${pct}%</div>
       </div>
-      <div style="width:48px;height:4px;background:#2a2d3a;border-radius:2px;overflow:hidden;">
+      <div style="width:48px;height:4px;background:var(--surface-2);border-radius:2px;overflow:hidden;">
         <div style="width:${pct}%;height:100%;background:var(--success);"></div>
       </div>`;
     c.appendChild(div);
@@ -627,6 +628,26 @@ export function setRandomNav(on) {
 }
 export function toggleRandomNav() { setRandomNav(!state.randomNav); }
 
+// ── Light / dark theme ────────────────────────────────────────────────────
+// html[data-theme="light"] switches the CSS variables; the choice is kept in
+// localStorage and applied before first paint by a script in index.html.
+function _syncThemeBtn() {
+  const light = document.documentElement.dataset.theme === 'light';
+  const btn = $('themeToggleBtn');
+  if (!btn) return;
+  btn.textContent = light ? '☾' : '☀';
+  btn.title = light ? 'Switch to dark mode' : 'Switch to light mode';
+}
+
+export function toggleTheme() {
+  const root  = document.documentElement;
+  const light = root.dataset.theme !== 'light';
+  if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+  try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch { /* storage blocked */ }
+  _syncThemeBtn();
+  renderNdviForCurrentPlot();   // redraw the NDVI chart in the new colours
+}
+
 // ── Reference label show / hide ───────────────────────────────────────────
 // One switch for the classify panel's "Reference:" line and the plot list's
 // reference badges (persisted in localStorage).
@@ -1044,8 +1065,8 @@ function _renderSubPointDots(plotId, total, nounCap = 'Sub-point') {
   return Array.from({ length: total }, (_, i) => {
     const sp  = spRes[i];
     const cls = sp ? schema.find(c => String(c.code) === String(sp.code)) : null;
-    const color = cls ? cls.color : (sp ? '#888' : '#2a2d3a');
-    const border = i === state.selectedSubPointIdx ? '2px solid #f59e0b' : '1px solid #555';
+    const color = cls ? cls.color : (sp ? '#888' : 'var(--surface-2)');
+    const border = i === state.selectedSubPointIdx ? '2px solid #f59e0b' : '1px solid var(--muted)';
     return `<span class="sp-dot" data-idx="${i}" role="button" tabindex="0" style="background:${color};border:${border}" title="${nounCap} ${i+1}"></span>`;
   }).join('');
 }
@@ -1490,7 +1511,7 @@ window.app = {
   showCanopyInfo, closeCanopyInfo,
   openAnnotationFieldsEditor, closeAnnotationFieldsEditor,
   addAnnotationField, saveAnnotationFields,
-  exportCSV, exportGeoJSON, changeExportDir, toggleReference,
+  exportCSV, exportGeoJSON, changeExportDir, toggleReference, toggleTheme,
   openGoogleEarth, onGeRangeInput, toggleGepMode, onGepYearInput,
   toggleTimerPause,
   toggleNdviPanel, openNdviPanel, closeNdviPanel,

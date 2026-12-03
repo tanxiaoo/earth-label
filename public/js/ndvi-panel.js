@@ -1125,6 +1125,10 @@ const MONTH_LABELS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct
 function renderChart(months, ndviRange) {
   const canvas = $('ndviChart');
   if (!canvas || typeof window.Chart === 'undefined') return;
+  // Neutral chart colours follow the light / dark theme.
+  const light     = document.documentElement.dataset.theme === 'light';
+  const lineColor = light ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.6)';
+  const gridColor = light ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.05)';
 
   const ndviSeries = MONTH_LABELS.map((_, i) => {
     const m = months[i];
@@ -1169,8 +1173,8 @@ function renderChart(months, ndviRange) {
     datasets.push({
       label: `Annual mean (${annualMean.toFixed(3)})`,
       data: new Array(12).fill(annualMean),
-      borderColor: 'rgba(255,255,255,.6)',
-      backgroundColor: 'rgba(255,255,255,.6)',
+      borderColor: lineColor,
+      backgroundColor: lineColor,
       borderWidth: 1.5,
       borderDash: [6, 4],
       pointRadius: 0,
@@ -1252,12 +1256,12 @@ function renderChart(months, ndviRange) {
         y: {
           min: -0.2, max: 1.0,
           ticks: { color: '#8b8d97', font: { size: 10 } },
-          grid: { color: 'rgba(255,255,255,.05)' },
+          grid: { color: gridColor },
           title: { display: true, text: 'NDVI', color: '#8b8d97', font: { size: 11 } },
         },
         x: {
           ticks: { color: '#8b8d97', font: { size: 10 } },
-          grid: { color: 'rgba(255,255,255,.05)' },
+          grid: { color: gridColor },
         },
       },
     },

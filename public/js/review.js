@@ -276,7 +276,7 @@ export function renderCompareCard(plot) {
     const cells = multi
       ? Array.from({ length: total }, (_, i) => {
           const u = r.units[i];
-          const color = u ? (_cls(u.code)?.color || '#888') : '#1c1f2b';
+          const color = u ? (_cls(u.code)?.color || '#888') : 'var(--surface-2)';
           // tabindex/mousedown: never take keyboard focus, so class hotkeys and
           // Enter keep acting on the review instead of on this button.
           return `<button class="rv-sq${i === sel ? ' sel' : ''}" style="background:${color}" tabindex="-1"
