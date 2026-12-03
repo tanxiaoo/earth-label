@@ -19,7 +19,7 @@ import { showClassDescription, closeClassDescription,
 import { renderAnnotationInputs, readAnnotationInputs, clearAnnotationInputs,
          openAnnotationFieldsEditor, closeAnnotationFieldsEditor,
          addAnnotationField, saveAnnotationFields } from './annotation-fields.js';
-import { exportCSV, exportGeoJSON, exportProjectFile } from './export.js';
+import { exportCSV, exportGeoJSON, exportProjectFile, changeExportDir } from './export.js';
 import { initPanelResizers, toggleSidebar } from './resizers.js';
 import { initNdviPanel, openNdviPanel, closeNdviPanel, toggleNdviPanel,
          renderForCurrentPlot as renderNdviForCurrentPlot,
@@ -81,6 +81,7 @@ async function init() {
   } catch (_) {}
 
   initNdviPanel();
+  _syncRefToggle();
 
   try {
     const projects = await api.listProjects();
@@ -223,7 +224,7 @@ async function loadProject(id) {
     const first = plots.findIndex(p => !p.completed);
     goToPlot(first >= 0 ? first : 0);
   } else {
-    $('molcaRef').innerHTML = 'Reference: <span>–</span>';
+    $('molcaRef').innerHTML = '<span class="ref-line">Reference: <span>–</span></span>';
     $('plotCounter').textContent = '–';
     $('btn-ge').disabled = true;
   }
@@ -566,6 +567,8 @@ function renderPlotList({ keepScroll = false } = {}) {
       const tagCls = showUserLabel
         ? schema.find(c => String(c.code) === String(p.resultCode))
         : schema.find(c => String(c.code) === String(p.refCode));
+      // Reference badges follow the show/hide reference switch.
+      const hideRef = !showUserLabel && !state.showReference;
       const fallbackLabel = showUserLabel ? p.resultLabel : p.refLabel;
       const div = document.createElement('div');
       div.className = `plot-item ${p.idx===state.currentIndex?'active':''} ${p.completed?'completed':''}`;
@@ -579,6 +582,7 @@ function renderPlotList({ keepScroll = false } = {}) {
         </div>
         ${isReviewProject()
           ? reviewBadgeHtml(p.id)
+          : hideRef ? ''
           : tagCls
           ? `<span class="plot-molca-badge" style="background:${tagCls.color}">${tagCls.label}</span>`
           : (fallbackLabel ? `<span class="plot-molca-badge" style="background:#555;color:#fff">${fallbackLabel}</span>` : '')}`;
@@ -623,6 +627,39 @@ export function setRandomNav(on) {
 }
 export function toggleRandomNav() { setRandomNav(!state.randomNav); }
 
+// ── Reference label show / hide ───────────────────────────────────────────
+// One switch for the classify panel's "Reference:" line and the plot list's
+// reference badges (persisted in localStorage).
+function _refLineHtml(p) {
+  if (!state.showReference) return 'Reference: <span style="color:var(--text-dim)">hidden</span>';
+  const schema   = state.project?.classSchema || [];
+  // Fall back to meta CDL columns when the CSV used non-standard names
+  const refCode  = p.refCode  ?? p.meta?.cdl_label_code ?? null;
+  const refLabel = p.refLabel ?? p.meta?.cdl_label_name ?? (refCode ? String(refCode) : null);
+  const refCls   = schema.find(c => String(c.code) === String(refCode));
+  const refColor = refCls?.color || '#aaa';
+  const refText  = refCls ? `${refCls.label} (${refCode})` : (refLabel || '–');
+  return `Reference: <span style="color:${refColor}">${refText}</span>`;
+}
+
+function _syncRefToggle() {
+  const btn = $('toggle-ref');
+  if (!btn) return;
+  btn.classList.toggle('off', !state.showReference);
+  btn.textContent = state.showReference ? '👁' : '🙈';
+  btn.title = state.showReference ? 'Hide reference label' : 'Show reference label';
+}
+
+export function toggleReference() {
+  setState({ showReference: !state.showReference });
+  try { localStorage.setItem('showReference', state.showReference ? '1' : '0'); } catch { /* storage blocked */ }
+  _syncRefToggle();
+  const p = state.plots[state.currentIndex];
+  const line = $('molcaRef')?.querySelector('.ref-line');
+  if (p && line) line.innerHTML = _refLineHtml(p);
+  renderPlotList({ keepScroll: true });
+}
+
 // ── Navigation ────────────────────────────────────────────────────────────
 export function goToPlot(index) {
   const { plots } = state;
@@ -637,17 +674,11 @@ export function goToPlot(index) {
   _updateImageSourceDisplay();
 
   const schema    = state.project?.classSchema || [];
-  // Fall back to meta CDL columns when the CSV used non-standard names
-  const refCode   = p.refCode   ?? p.meta?.cdl_label_code ?? null;
-  const refLabel  = p.refLabel  ?? p.meta?.cdl_label_name ?? (refCode ? String(refCode) : null);
-  const refCls    = schema.find(c => String(c.code) === String(refCode));
-  const refColor  = refCls?.color || '#aaa';
-  const refText   = refCls ? `${refCls.label} (${refCode})` : (refLabel || '–');
   const userCls   = schema.find(c => String(c.code) === String(p.resultCode));
   const userColor = userCls?.color || '#888';
   const userText  = userCls ? `${userCls.label} (${p.resultCode})` : (p.resultLabel || null);
   $('molcaRef').innerHTML =
-    `Reference: <span style="color:${refColor}">${refText}</span>` +
+    `<span class="ref-line">${_refLineHtml(p)}</span>` +
     (userText ? `<br><span style="opacity:.85;">Your label: <span style="color:${userColor}">${userText}</span></span>` : '');
 
   // Only a real level is pre-selected — a review's consensus row stores both
@@ -868,7 +899,7 @@ function _syncKml(p) {
 // Point-mode placemark name: the reference label, or — in a review — the
 // Final class (picked but not yet submitted, else saved), like the Final map.
 function _kmlLabel(p) {
-  if (!isReviewProject()) return p.refLabel || '';
+  if (!isReviewProject()) return state.showReference ? (p.refLabel || '') : '';
   const schema = state.project?.classSchema || [];
   const picked = schema.find(c => String(c.code) === String(state.selectedClass));
   const label  = picked?.label || state.project.results?.[p.id]?.label;
@@ -1459,7 +1490,7 @@ window.app = {
   showCanopyInfo, closeCanopyInfo,
   openAnnotationFieldsEditor, closeAnnotationFieldsEditor,
   addAnnotationField, saveAnnotationFields,
-  exportCSV, exportGeoJSON,
+  exportCSV, exportGeoJSON, changeExportDir, toggleReference,
   openGoogleEarth, onGeRangeInput, toggleGepMode, onGepYearInput,
   toggleTimerPause,
   toggleNdviPanel, openNdviPanel, closeNdviPanel,

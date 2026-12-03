@@ -74,6 +74,18 @@ export async function importProject(file) {
 
 export const exportProjectUrl = (id) => `/api/projects/${id}/export`;
 
+// Save an export into a folder on this machine (overwrites same-named files).
+export const saveFile = (dir, filename, content) =>
+  fetch('/api/files/save', { method:'POST', headers:{'Content-Type':'application/json'},
+                             body: JSON.stringify({ dir, filename, content }) }).then(_json);
+// Open the OS folder dialog on this machine; resolves to { path } (null if cancelled).
+export const pickFolder = (start) =>
+  fetch('/api/files/pick-folder', { method:'POST', headers:{'Content-Type':'application/json'},
+                                    body: JSON.stringify({ start }) }).then(_json);
+export const saveProjectFile = (id, dir) =>
+  fetch(`/api/projects/${id}/save`, { method:'POST', headers:{'Content-Type':'application/json'},
+                                     body: JSON.stringify({ dir }) }).then(_json);
+
 // KML update (Google Earth Pro). `pixelMode` is null in point mode, or
 // { plotSizeM, subPointGrid, subPointResults[], selectedIdx } in pixel mode.
 export const updateKML = (lat, lon, id, label, range, pixelMode = null) =>

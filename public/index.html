@@ -290,6 +290,23 @@
   </div>
 </div>
 
+<!-- Export folder: CSV / GeoJSON / project JSON are written here (same-named files are replaced) -->
+<div id="exportDirModal" class="modal-overlay hidden">
+  <div class="modal-content" style="max-width:480px;width:90vw;">
+    <h3>Export folder</h3>
+    <label class="field-label">Folder path</label>
+    <div style="display:flex;gap:6px;">
+      <input type="text" autocomplete="off" id="exportDirInput" class="field-input" style="flex:1;" placeholder="D:\exports\earthlabel">
+      <button class="basemap-btn" id="exportDirBrowse" style="padding:0 14px;white-space:nowrap;">Browse…</button>
+    </div>
+    <div id="exportDirError" class="error-msg hidden" style="margin-top:8px;"></div>
+    <div class="modal-actions" style="margin-top:16px;">
+      <button class="basemap-btn" id="exportDirCancel">Cancel</button>
+      <button class="submit-btn" id="exportDirSave" style="padding:8px 20px;width:auto;">Save</button>
+    </div>
+  </div>
+</div>
+
 <!-- SETTINGS (API keys) -->
 <div id="settingsModal" class="modal-overlay hidden">
   <div class="modal-content" style="max-width:400px;">
@@ -603,7 +620,7 @@
       <button class="basemap-btn" style="border:none;padding:0;display:flex;align-items:center;gap:4px;font-size:12px;" onclick="app.showProjectListView()">← Projects</button>
       <div style="display:flex;gap:6px;">
         <button id="btn-project-settings" class="basemap-btn" style="padding:4px 10px;font-size:11px;" onclick="app.openProjectSettings()" title="Assessment / UA settings">⚙ UA</button>
-        <button class="basemap-btn" style="padding:4px 10px;font-size:11px;" onclick="app.exportProjectFile()" title="Export project JSON">↓</button>
+        <button class="basemap-btn" style="padding:4px 10px;font-size:11px;" onclick="app.exportProjectFile()" title="Save project JSON to the export folder">↓</button>
         <button class="basemap-btn" style="padding:4px 10px;font-size:11px;color:var(--danger);border-color:var(--danger);" onclick="app.deleteCurrentProject()">🗑</button>
       </div>
     </div>
@@ -789,7 +806,10 @@
       <h2 id="classifyHeader">Classify This Plot</h2>
       <button class="icon-btn" onclick="app.openClassEditor()" title="Edit class schema">✏</button>
     </div>
-    <div class="ref-badge" id="molcaRef">Reference: <span>–</span></div>
+    <div class="ref-row">
+      <div class="ref-badge" id="molcaRef">Reference: <span>–</span></div>
+      <button class="icon-btn ref-toggle" id="toggle-ref" onclick="app.toggleReference()" title="Show / hide reference label">👁</button>
+    </div>
     <!-- Sub-point progress (pixel mode only) -->
     <div id="subPointInfo" style="display:none;margin-top:8px;">
       <div class="sp-progress-label"></div>
@@ -832,6 +852,7 @@
     <div style="display:flex;gap:6px;margin-top:8px;">
       <button class="export-btn" onclick="app.exportCSV()" style="flex:1;">↓ CSV</button>
       <button class="export-btn" onclick="app.exportGeoJSON()" style="flex:1;">↓ GeoJSON</button>
+      <button class="export-btn" onclick="app.changeExportDir()" title="Change export folder">📁</button>
     </div>
   </div>
 </div>

@@ -3,13 +3,105 @@ import * as api from './api.js';
 import { gridCoverSizeM, pixelCoverSizeM } from './map.js';
 import { isResolvedResult, labelerSuffixes } from './review.js';
 
-function _download(content, filename, mime) {
-  const a = Object.assign(document.createElement('a'), {
-    href: URL.createObjectURL(new Blob([content], { type: mime })),
-    download: filename,
+// ── Save to a remembered folder ───────────────────────────────────────────
+// Exports are written by the local server into a folder the user typed once
+// (localStorage.exportDir); later exports go there silently and replace a
+// file of the same name. The 📁 button changes the folder.
+const DIR_KEY = 'exportDir';
+
+function _getDir() {
+  try { return localStorage.getItem(DIR_KEY) || ''; } catch { return ''; }
+}
+
+// Open the folder dialog, prefilled with the current folder. Resolves to the
+// chosen folder (and remembers it), or null when cancelled.
+export function promptExportDir(errorMsg = '') {
+  const modal = document.getElementById('exportDirModal');
+  const input = document.getElementById('exportDirInput');
+  const err   = document.getElementById('exportDirError');
+  const ok    = document.getElementById('exportDirSave');
+  const no    = document.getElementById('exportDirCancel');
+  const pick  = document.getElementById('exportDirBrowse');
+  input.value = _getDir();
+  err.textContent = errorMsg;
+  err.classList.toggle('hidden', !errorMsg);
+  modal.classList.remove('hidden');
+  setTimeout(() => { input.focus(); input.select(); }, 0);
+
+  return new Promise(resolve => {
+    const done = (dir) => {
+      modal.classList.add('hidden');
+      ok.onclick = no.onclick = pick.onclick = input.onkeydown = null;
+      if (dir) { try { localStorage.setItem(DIR_KEY, dir); } catch { /* storage blocked */ } }
+      resolve(dir || null);
+    };
+    ok.onclick = () => {
+      const dir = input.value.trim();
+      if (!dir) { err.textContent = 'Enter a folder path.'; err.classList.remove('hidden'); return; }
+      done(dir);
+    };
+    no.onclick = () => done(null);
+    // The server opens the system folder dialog (it may appear behind the
+    // browser window on some systems — check the taskbar).
+    pick.onclick = async () => {
+      pick.disabled = true;
+      const label = pick.textContent;
+      pick.textContent = 'Choosing…';
+      try {
+        const { path } = await api.pickFolder(input.value.trim());
+        if (path) { input.value = path; err.classList.add('hidden'); }
+      } catch (e) {
+        err.textContent = e.message;
+        err.classList.remove('hidden');
+      } finally {
+        pick.disabled = false;
+        pick.textContent = label;
+        input.focus();
+      }
+    };
+    input.onkeydown = e => {
+      if (e.key === 'Enter')  { e.preventDefault(); ok.click(); }
+      if (e.key === 'Escape') { e.preventDefault(); done(null); }
+      e.stopPropagation();   // keep app hotkeys out of the text field
+    };
   });
-  a.click();
-  URL.revokeObjectURL(a.href);
+}
+
+export async function changeExportDir() {
+  const dir = await promptExportDir();
+  if (dir) _toast(`Export folder: ${dir}`);
+}
+
+function _toast(msg, isError = false) {
+  let el = document.getElementById('exportToast');
+  if (!el) {
+    el = Object.assign(document.createElement('div'), { id: 'exportToast', className: 'export-toast' });
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.toggle('error', isError);
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), isError ? 6000 : 3500);
+}
+
+// Run `write(dir)` against the remembered folder, asking for one first if
+// none is set, and again (prefilled, with the error) if the write fails.
+async function _saveWith(write) {
+  let dir = _getDir() || await promptExportDir();
+  while (dir) {
+    try {
+      const { path } = await write(dir);
+      _toast(`Saved → ${path}`);
+      return;
+    } catch (e) {
+      dir = await promptExportDir(`Could not save: ${e.message}`);
+    }
+  }
+}
+
+function _save(content, filename) {
+  return _saveWith(dir => api.saveFile(dir, filename, content));
 }
 
 function _safeName(name) {
@@ -379,7 +471,7 @@ export function exportCSV() {
     const cols = _reviewTable();
     const header = cols.map(([h]) => _csvEscape(h)).join(',');
     const rows = plots.map(p => cols.map(([, get]) => _csvEscape(get(p))).join(','));
-    _download('﻿' + [header, ...rows].join('\n'), filename, 'text/csv;charset=utf-8');
+    _save('﻿' + [header, ...rows].join('\n'), filename);
     return;
   }
 
@@ -440,7 +532,7 @@ export function exportCSV() {
   ].join(','));
 
   // Prepend UTF-8 BOM so Excel opens non-ASCII characters correctly.
-  _download('﻿' + [header, ...rows].join('\n'), filename, 'text/csv;charset=utf-8');
+  _save('﻿' + [header, ...rows].join('\n'), filename);
 }
 
 // ── GeoJSON export ────────────────────────────────────────────────────────
@@ -515,15 +607,15 @@ export function exportGeoJSON() {
       : { ...(p.meta || {}), ..._geoJsonProps(p) },
   }));
 
-  _download(
+  _save(
     JSON.stringify({ type: 'FeatureCollection', name: pName, features }, null, 2),
-    `${_safeName(pName)}_results.geojson`,
-    'application/geo+json'
+    `${_safeName(pName)}_results.geojson`
   );
 }
 
-// ── Download project JSON ─────────────────────────────────────────────────
+// ── Save project JSON ─────────────────────────────────────────────────────
 export function exportProjectFile() {
   if (!state.project) return;
-  window.location.href = api.exportProjectUrl(state.project.id);
+  const id = state.project.id;
+  _saveWith(dir => api.saveProjectFile(id, dir));
 }

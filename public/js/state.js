@@ -14,6 +14,7 @@ export const state = {
   isFirstPlotLoad:  true,
   presets:          [],     // cached from /api/presets
   geRange:          Number(localStorage.getItem('geRange')) || 1000,  // meters; GE Pro + GE Web zoom distance
+  showReference:    localStorage.getItem('showReference') !== '0',  // reference label in classify panel + plot list
   ndviPanelOpen:    false,  // floating NDVI panel visibility (no API calls when false)
 
   // ── Assessment / UA settings (loaded from project, persisted server-side) ──

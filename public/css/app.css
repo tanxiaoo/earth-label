@@ -186,6 +186,20 @@ body.split-mode .global-basemaps { display:none !important; }
   border-radius:6px;font-family:'JetBrains Mono',monospace;
 }
 .ref-badge span { color:var(--accent);font-weight:600; }
+.ref-row { display:flex;align-items:center;gap:6px;margin-top:8px; }
+.ref-row .ref-badge { flex:1;margin-top:0; }
+.ref-toggle { font-size:14px;flex-shrink:0; }
+.ref-toggle.off { opacity:.5; }
+
+/* export save toast */
+.export-toast {
+  position:fixed;left:50%;bottom:24px;transform:translate(-50%,10px);z-index:10000;
+  background:#1f2937;color:#e5e7eb;border:1px solid #22c55e;border-radius:6px;
+  padding:8px 14px;font-size:12px;max-width:80vw;word-break:break-all;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;
+}
+.export-toast.show { opacity:1;transform:translate(-50%,0); }
+.export-toast.error { border-color:var(--danger); }
 
 .class-list { flex:1;overflow-y:auto;padding:10px; }
 

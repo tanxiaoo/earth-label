@@ -4,6 +4,7 @@ const path = require('path');
 const multer = require('multer');
 const { parseGIS } = require('../lib/gis-parser');
 const { buildReview, renameLabelers } = require('../lib/compare');
+const { saveToDir } = require('../lib/save-file');
 
 const DATA_DIR = path.join(__dirname, '../../data/projects');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
@@ -314,13 +315,28 @@ router.delete('/:id', (req, res) => {
 });
 
 // GET /api/projects/:id/export — download project JSON
+function exportName(proj) {
+  return `${proj.name.replace(/[^a-z0-9_\-]/gi, '_').toLowerCase()}_earthlabel.json`;
+}
+
 router.get('/:id/export', (req, res) => {
   if (!fs.existsSync(projPath(req.params.id))) return res.status(404).json({ error: 'Not found' });
   const proj = readProj(req.params.id);
-  const safeName = proj.name.replace(/[^a-z0-9_\-]/gi, '_').toLowerCase();
-  res.setHeader('Content-Disposition', `attachment; filename="${safeName}_earthlabel.json"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${exportName(proj)}"`);
   res.setHeader('Content-Type', 'application/json');
   res.send(JSON.stringify(proj, null, 2));
+});
+
+// POST /api/projects/:id/save { dir } — write the project JSON into a folder
+// on this machine, overwriting a previous export of the same name.
+router.post('/:id/save', (req, res) => {
+  if (!fs.existsSync(projPath(req.params.id))) return res.status(404).json({ error: 'Not found' });
+  const proj = readProj(req.params.id);
+  try {
+    res.json({ path: saveToDir(req.body?.dir, exportName(proj), JSON.stringify(proj, null, 2)) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // POST /api/projects/import — import a project JSON file
